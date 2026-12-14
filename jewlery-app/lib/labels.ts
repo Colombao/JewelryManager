@@ -8,8 +8,12 @@
 
 export const LABEL_FONT_FAMILY = '"Segoe UI", Calibri, Arial, sans-serif';
 
-/** Largura do módulo do código de barras: 2 pontos lê melhor; cai para 1 ponto se não couber */
-export const BARCODE_MODULE_WIDTHS = [0.25, 0.125];
+/**
+ * Largura do módulo do código de barras, da mais larga para a mais fina: usa a maior que
+ * couber no espaço (3 pontos só quando o espaço foi aumentado no editor; 2 pontos lê melhor;
+ * 1 ponto é o mínimo).
+ */
+export const BARCODE_MODULE_WIDTHS = [0.375, 0.25, 0.125];
 
 // ---------- Bobina (papel) ----------
 
@@ -178,6 +182,107 @@ export function rabichoDesign(width: number, height: number): LabelDesign {
     underBars: { x: barsX, y: height * 0.86, size: Math.min(height * 0.25, 2.8), max: half - 5 },
     foldX: half,
   };
+}
+
+// ---------- Layout personalizado (editor) ----------
+
+export type LayoutElementId = "topLeft" | "bottomLeft" | "bars" | "underBars";
+export type TextElementId = Exclude<LayoutElementId, "bars">;
+
+export const LAYOUT_ELEMENTS: { id: LayoutElementId; label: string }[] = [
+  { id: "topLeft", label: "Texto de cima" },
+  { id: "bottomLeft", label: "Texto de baixo" },
+  { id: "bars", label: "Código de barras" },
+  { id: "underBars", label: "Texto das barras" },
+];
+
+/** Só os elementos que o usuário mexeu; o resto vem do desenho padrão do modelo. */
+export type LabelLayout = Partial<Pick<LabelDesign, LayoutElementId>>;
+
+const MIN_FONT = 1;
+const MAX_FONT = 12;
+const MIN_BARS = 1;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+/** Arredonda para 0,05 mm: precisão de sobra para 203 dpi (1 ponto = 0,125 mm). */
+export function roundMm(value: number) {
+  return Math.round(value * 20) / 20;
+}
+
+export function clampTextSlot(slot: TextSlot, width: number, height: number): TextSlot {
+  return {
+    x: roundMm(clamp(slot.x, 0, width)),
+    y: roundMm(clamp(slot.y, 0, height)),
+    size: roundMm(clamp(slot.size, MIN_FONT, MAX_FONT)),
+    max: roundMm(clamp(slot.max, 2, width)),
+  };
+}
+
+export function clampBarsSlot(slot: BarsSlot, width: number, height: number): BarsSlot {
+  const barsHeight = clamp(slot.height, MIN_BARS, height);
+  return {
+    centerX: roundMm(clamp(slot.centerX, 0, width)),
+    top: roundMm(clamp(slot.top, 0, height - barsHeight)),
+    height: roundMm(barsHeight),
+    maxWidth: roundMm(clamp(slot.maxWidth, 3, width)),
+  };
+}
+
+function isNumberRecord<K extends string>(value: unknown, keys: K[]): value is Record<K, number> {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return keys.every((k) => typeof record[k] === "number" && Number.isFinite(record[k]));
+}
+
+/** Lê o layout salvo, descartando elementos com valores inválidos. */
+export function parseLabelLayout(raw: string | null): LabelLayout {
+  let saved: Record<string, unknown> = {};
+  try {
+    saved = raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+  if (!saved || typeof saved !== "object") return {};
+
+  const layout: LabelLayout = {};
+  for (const id of ["topLeft", "bottomLeft", "underBars"] as const) {
+    if (isNumberRecord(saved[id], ["x", "y", "size", "max"])) layout[id] = saved[id] as TextSlot;
+  }
+  if (isNumberRecord(saved.bars, ["centerX", "top", "height", "maxWidth"])) {
+    layout.bars = saved.bars as BarsSlot;
+  }
+  return layout;
+}
+
+/** Desenho padrão com os elementos personalizados por cima, sempre dentro da etiqueta. */
+export function applyLabelLayout(base: LabelDesign, layout: LabelLayout): LabelDesign {
+  const { width, height } = base;
+  return {
+    ...base,
+    topLeft: layout.topLeft ? clampTextSlot(layout.topLeft, width, height) : base.topLeft,
+    bottomLeft: layout.bottomLeft ? clampTextSlot(layout.bottomLeft, width, height) : base.bottomLeft,
+    underBars: layout.underBars ? clampTextSlot(layout.underBars, width, height) : base.underBars,
+    bars: layout.bars ? clampBarsSlot(layout.bars, width, height) : base.bars,
+  };
+}
+
+/** Move um elemento dx/dy mm a partir da posição atual do desenho. */
+export function moveLayoutElement(
+  design: LabelDesign,
+  id: LayoutElementId,
+  dx: number,
+  dy: number
+): LabelLayout {
+  const { width, height } = design;
+  if (id === "bars") {
+    const bars = design.bars;
+    return { bars: clampBarsSlot({ ...bars, centerX: bars.centerX + dx, top: bars.top + dy }, width, height) };
+  }
+  const slot = design[id];
+  return { [id]: clampTextSlot({ ...slot, x: slot.x + dx, y: slot.y + dy }, width, height) } as LabelLayout;
 }
 
 // ---------- Modelos ----------

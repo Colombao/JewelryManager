@@ -5,6 +5,7 @@ import { createPortal, flushSync } from "react-dom";
 import toast from "react-hot-toast";
 import { apiUrl } from "@/lib/api";
 import {
+  applyLabelLayout,
   buildLabelContent,
   chunkIntoRows,
   clampStockValue,
@@ -16,12 +17,15 @@ import {
   labelColumnX,
   layoutBarcode,
   parseLabelConfig,
+  parseLabelLayout,
   parseLabelStock,
   type BarcodeField,
   type LabelConfig,
   type LabelContent,
   type LabelField,
+  type LabelLayout,
   type LabelProduct,
+  type LayoutElementId,
   type LabelRotation,
   type LabelDesign,
   type LabelModelId,
@@ -29,6 +33,7 @@ import {
 } from "@/lib/labels";
 import MainLayout from "../components/MainLayout";
 import RequireAuth from "../components/RequireAuth";
+import LabelLayoutEditor from "./LabelLayoutEditor";
 import LabelSvg from "./LabelSvg";
 
 interface Product extends LabelProduct {
@@ -39,10 +44,13 @@ interface Product extends LabelProduct {
 
 const CONFIG_STORAGE_KEY = "empodere.etiquetas.config";
 const STOCK_STORAGE_KEY = "empodere.etiquetas.papel";
+const LAYOUT_STORAGE_KEY = "empodere.etiquetas.layout";
 const MAX_COPIES = 999;
 const PREVIEW_ROWS = 12;
 
 const TEST_CONTENT: LabelContent = { topLeft: "TESTE", bottomLeft: "R$ 0,00", barcode: "1234" };
+/** Exemplo do editor quando nenhum produto está marcado */
+const SAMPLE_CONTENT: LabelContent = { topLeft: "PL06", bottomLeft: "R$ 109,00", barcode: "PL06" };
 
 const noopSubscribe = () => () => {};
 
@@ -217,6 +225,7 @@ export default function Etiquetas() {
   const model = LABEL_MODELS[modelId];
   const configKey = CONFIG_STORAGE_KEY + model.storageSuffix;
   const stockKey = STOCK_STORAGE_KEY + model.storageSuffix + (model.stockStorageVersion ?? "");
+  const layoutKey = LAYOUT_STORAGE_KEY + model.storageSuffix;
 
   // false no servidor e na hidratação, true depois: evita divergência ao ler o localStorage
   const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
@@ -226,15 +235,19 @@ export default function Etiquetas() {
         ? {
             config: parseLabelConfig(window.localStorage.getItem(configKey)),
             stock: parseLabelStock(window.localStorage.getItem(stockKey), model.defaultStock),
+            layout: parseLabelLayout(window.localStorage.getItem(layoutKey)),
           }
-        : { config: DEFAULT_LABEL_CONFIG, stock: model.defaultStock },
-    [isClient, configKey, stockKey, model.defaultStock]
+        : { config: DEFAULT_LABEL_CONFIG, stock: model.defaultStock, layout: {} as LabelLayout },
+    [isClient, configKey, stockKey, layoutKey, model.defaultStock]
   );
   const [configOverrides, setConfigOverrides] = useState<Partial<Record<LabelModelId, LabelConfig>>>({});
   const [stockOverrides, setStockOverrides] = useState<Partial<Record<LabelModelId, LabelStock>>>({});
+  const [layoutOverrides, setLayoutOverrides] = useState<Partial<Record<LabelModelId, LabelLayout>>>({});
   const config = configOverrides[modelId] ?? saved.config;
   const stock = stockOverrides[modelId] ?? saved.stock;
-  const design = useMemo(() => model.design(stock), [model, stock]);
+  const layout = layoutOverrides[modelId] ?? saved.layout;
+  const design = useMemo(() => applyLabelLayout(model.design(stock), layout), [model, stock, layout]);
+  const customizedElements = Object.keys(layout) as LayoutElementId[];
   const copies = copiesByModel[modelId];
 
   function setCopies(update: (prev: Record<number, number>) => Record<number, number>) {
@@ -272,6 +285,22 @@ export default function Etiquetas() {
   function resetStock() {
     window.localStorage.removeItem(stockKey);
     setStockOverrides((all) => ({ ...all, [modelId]: { ...model.defaultStock } }));
+  }
+
+  function saveLayout(next: LabelLayout) {
+    if (Object.keys(next).length === 0) window.localStorage.removeItem(layoutKey);
+    else window.localStorage.setItem(layoutKey, JSON.stringify(next));
+    setLayoutOverrides((all) => ({ ...all, [modelId]: next }));
+  }
+
+  function updateLayout(patch: LabelLayout) {
+    saveLayout({ ...layout, ...patch });
+  }
+
+  function resetLayoutElement(id: LayoutElementId) {
+    const next = { ...layout };
+    delete next[id];
+    saveLayout(next);
   }
 
   function setProductCopies(id: number, value: number) {
@@ -623,6 +652,51 @@ export default function Etiquetas() {
                   />
                 </section>
 
+                <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Personalizar etiqueta {model.name.toLowerCase()}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Fica salvo neste navegador e vale para a prévia e a impressão.
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-slate-700">Etiqueta inteira</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <StockInput label="Largura (mm)" field="labelWidth" stock={stock} onChange={updateStock} />
+                      <StockInput label="Altura (mm)" field="labelHeight" stock={stock} onChange={updateStock} />
+                      <StockInput
+                        label="Mover → direita (mm)"
+                        field="offsetX"
+                        stock={stock}
+                        onChange={updateStock}
+                        hint="Negativo move para a esquerda"
+                      />
+                      <StockInput
+                        label="Mover ↓ baixo (mm)"
+                        field="offsetY"
+                        stock={stock}
+                        onChange={updateStock}
+                        hint="Negativo move para cima"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-slate-700">Textos e código de barras</p>
+                    <LabelLayoutEditor
+                      design={design}
+                      content={selected[0]?.content ?? SAMPLE_CONTENT}
+                      customized={customizedElements}
+                      onChange={updateLayout}
+                      onResetElement={resetLayoutElement}
+                      onResetAll={() => saveLayout({})}
+                    />
+                  </div>
+                </section>
+
                 <details className="group rounded-xl border border-slate-200 bg-white shadow-sm">
                   <summary className="flex cursor-pointer list-none items-center justify-between p-4 text-sm font-semibold text-slate-900">
                     Papel e alinhamento
@@ -634,24 +708,8 @@ export default function Etiquetas() {
                     <div className="grid grid-cols-2 gap-3">
                       <StockInput label="Largura da página (mm)" field="pageWidth" stock={stock} onChange={updateStock} />
                       <StockInput label="Etiquetas por fileira" field="columns" stock={stock} onChange={updateStock} step={1} />
-                      <StockInput label="Largura da etiqueta (mm)" field="labelWidth" stock={stock} onChange={updateStock} />
-                      <StockInput label="Altura da etiqueta (mm)" field="labelHeight" stock={stock} onChange={updateStock} />
                       <StockInput label="Margem esquerda (mm)" field="marginLeft" stock={stock} onChange={updateStock} />
                       <StockInput label="Espaço entre etiquetas (mm)" field="columnGap" stock={stock} onChange={updateStock} />
-                      <StockInput
-                        label="Ajuste → direita (mm)"
-                        field="offsetX"
-                        stock={stock}
-                        onChange={updateStock}
-                        hint="Negativo move para a esquerda"
-                      />
-                      <StockInput
-                        label="Ajuste ↓ baixo (mm)"
-                        field="offsetY"
-                        stock={stock}
-                        onChange={updateStock}
-                        hint="Negativo move para cima"
-                      />
                       <StockInput
                         label="Escala (%)"
                         field="scale"
@@ -703,7 +761,7 @@ export default function Etiquetas() {
                     <div className="space-y-1.5 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
                       {modelId === "rabicho" && (
                         <p className="rounded-md bg-white px-2.5 py-2 text-slate-600 ring-1 ring-slate-200">
-                          No rabicho, <b>largura e altura da etiqueta</b> são só a parte que recebe a
+                          No rabicho, <b>largura e altura da etiqueta</b> (em Personalizar etiqueta) são só a parte que recebe a
                           impressão (as duas metades), <b>sem a cauda</b>. A <b>margem esquerda</b> é a
                           distância da borda do papel até o começo dessa parte. Os valores iniciais são
                           estimados: meça com uma régua.
@@ -727,7 +785,7 @@ export default function Etiquetas() {
                       </p>
                       <p>
                         Imprima o teste: cada contorno tem que cair dentro de uma etiqueta. Se ficar
-                        deslocado, corrija nos ajustes acima e teste de novo.
+                        deslocado, corrija em <b>Personalizar etiqueta → Mover</b> e teste de novo.
                       </p>
                     </div>
                   </div>

@@ -14,7 +14,7 @@ import {
 let measureCanvas: HTMLCanvasElement | null = null;
 
 /** Largura do texto em mm para uma fonte de `size` mm. */
-function measureText(text: string, size: number) {
+export function measureText(text: string, size: number) {
   const fallback = text.length * size * 0.55;
   if (typeof document === "undefined") return fallback;
   measureCanvas ??= document.createElement("canvas");

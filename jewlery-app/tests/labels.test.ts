@@ -17,6 +17,9 @@ import {
   labelModelFor,
   rabichoDesign,
   layoutBarcode,
+  applyLabelLayout,
+  moveLayoutElement,
+  parseLabelLayout,
   parseLabelConfig,
   sanitizeBarcodeData,
   type LabelProduct,
@@ -190,6 +193,55 @@ describe("modelos", () => {
     const first = layout.bars[0];
     const last = layout.bars[layout.bars.length - 1];
     expect((first.x + last.x + last.width) / 2).toBeCloseTo(39, 6);
+  });
+});
+
+describe("layout personalizado", () => {
+  const base = rabichoDesign(51, 11);
+
+  it("sem layout salvo usa o desenho padrão", () => {
+    expect(applyLabelLayout(base, parseLabelLayout(null))).toEqual(base);
+    expect(parseLabelLayout("{quebrado")).toEqual({});
+  });
+
+  it("descarta elementos com valores inválidos e mantém os válidos", () => {
+    const layout = parseLabelLayout(
+      JSON.stringify({
+        topLeft: { x: 10, y: 5, size: 2.5, max: 20 },
+        bottomLeft: { x: "a", y: 5, size: 2, max: 20 },
+        bars: { centerX: 38, top: 1, height: 5 },
+      })
+    );
+    expect(Object.keys(layout)).toEqual(["topLeft"]);
+    const design = applyLabelLayout(base, layout);
+    expect(design.topLeft).toEqual({ x: 10, y: 5, size: 2.5, max: 20 });
+    expect(design.bottomLeft).toEqual(base.bottomLeft);
+  });
+
+  it("mantém os elementos dentro da etiqueta", () => {
+    const design = applyLabelLayout(base, {
+      topLeft: { x: 99, y: -3, size: 50, max: 200 },
+      bars: { centerX: 38, top: 9, height: 20, maxWidth: 1 },
+    });
+    expect(design.topLeft).toEqual({ x: 51, y: 0, size: 12, max: 51 });
+    expect(design.bars.height).toBe(11);
+    expect(design.bars.top).toBe(0);
+    expect(design.bars.maxWidth).toBe(3);
+  });
+
+  it("move texto e barras a partir da posição atual", () => {
+    const text = moveLayoutElement(base, "topLeft", 1.03, -0.5).topLeft!;
+    expect(text.x).toBeCloseTo(base.topLeft.x + 1.05, 6);
+    // arredonda para 0,05 mm
+    expect(text.y).toBeCloseTo(base.topLeft.y - 0.5, 1);
+    const bars = moveLayoutElement(base, "bars", -2, 0.5).bars!;
+    expect(bars.centerX).toBeCloseTo(base.bars.centerX - 2, 6);
+    expect(bars.top).toBeCloseTo(base.bars.top + 0.5, 6);
+  });
+
+  it("barras mais largas quando o espaço foi aumentado", () => {
+    const wide = { ...base.bars, maxWidth: 40 };
+    expect(layoutBarcode("PL06", wide)!.moduleWidth).toBe(0.375);
   });
 });
 
