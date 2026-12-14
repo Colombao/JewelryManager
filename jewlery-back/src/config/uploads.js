@@ -1,3 +1,4 @@
+import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -10,9 +11,12 @@ export const uploadRoot = path.resolve(
   process.env.UPLOAD_ROOT || defaultUploadRoot
 );
 
-export const productsUploadDir = path.join(uploadRoot, "products");
+export const productsUploadDir = path.resolve(
+  process.env.PRODUCTS_UPLOAD_DIR || path.join(uploadRoot, "products")
+);
 
 export function ensureUploadDirectories() {
+  fs.mkdirSync(uploadRoot, { recursive: true });
   fs.mkdirSync(productsUploadDir, { recursive: true });
 }
 
