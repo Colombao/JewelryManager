@@ -3,7 +3,7 @@
 import { useAuth } from "@/app/contexts/AuthContext";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FaClipboardList, FaPlus, FaToolbox, FaTrello, FaVideo } from "react-icons/fa";
+import { FaBarcode, FaClipboardList, FaPlus, FaToolbox, FaTrello, FaVideo } from "react-icons/fa";
 import { LuLayoutDashboard } from "react-icons/lu";
 import { GoGraph } from "react-icons/go";
 import { HiX } from "react-icons/hi";
@@ -27,6 +27,7 @@ const NAV_ITEMS: NavItem[] = [
   { icon: <LuLayoutDashboard />, label: "Dashboard", href: "/dashboard" },
   { icon: <FaTrello />, label: "Fluxo", href: "/fluxo" },
   { icon: <RiJewelryFill />, label: "Produtos", href: "/produtos" },
+  { icon: <FaBarcode />, label: "Etiquetas", href: "/etiquetas" },
   { icon: <FaVideo />, label: "Vídeo", href: "/video" },
   { icon: <FaPlus />, label: "Cadastrar", href: "/cadastro" },
   { icon: <FaToolbox />, label: "Montar Kit", href: "/kit" },

@@ -19,7 +19,11 @@ import resellerPortalRoutes from "./modules/reseller-portal/reseller-portal.rout
 import trendsRoutes from "./modules/trends/trends.routes.js";
 import uploadRoutes from "./modules/upload/upload.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.route.js";
-import { ensureUploadDirectories, uploadRoot } from "./config/uploads.js";
+import {
+  ensureUploadDirectories,
+  productsUploadDir,
+  uploadRoot,
+} from "./config/uploads.js";
 import { getCorsOptions, isAllowedOrigin } from "./config/cors.js";
 import {
   getMetricsContentType,
@@ -31,6 +35,7 @@ const app = express();
 
 ensureUploadDirectories();
 console.log(`📁 Uploads servidos de: ${uploadRoot}`);
+console.log(`🖼️ Imagens de produtos servidas de: ${productsUploadDir}`);
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
@@ -58,6 +63,7 @@ app.use((req, res, next) => {
 app.use(cors(getCorsOptions()));
 app.use(express.json({ limit: "2mb" }));
 app.use(metricsMiddleware);
+app.use("/uploads/products", express.static(productsUploadDir));
 app.use("/uploads", express.static(uploadRoot));
 
 app.get("/health", (_req, res) => {
